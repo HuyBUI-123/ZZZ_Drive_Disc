@@ -108,22 +108,44 @@ def _loose(s: str) -> str:
 def _parse_title(lines: list[str]) -> tuple[str | None, str | None, int]:
     """
     Find the title line carrying the slot in brackets, e.g. "Wuthering Salon [3]".
-    Returns (set_name, slot, line_index). The set/slot may span two OCR lines
-    (the reference popup wraps "Wuthering\nSalon [2]"), so we also peek back.
+    Returns (set_name, slot, line_index). The set/slot may span multiple OCR lines
+    (e.g. "Monument of the\n6\nStar[4]"), so we look backward and accumulate
+    candidates, skipping blank lines, section anchors, and pure numeric noise.
     """
     for i, line in enumerate(lines):
         m = re.search(r"[\[(]\s*([1-6])\s*[\])]", line)
         if not m:
             continue
         slot = m.group(1)
-        # Set name = everything before the bracket, possibly joined with the
-        # previous line if the name wrapped.
         before = line[: m.start()].strip()
-        candidate = before
-        if i > 0 and not _looks_like_anchor(lines[i - 1]):
-            candidate = f"{lines[i - 1].strip()} {before}".strip()
-        set_name = _match_set(candidate) or _match_set(before)
-        return set_name, slot, i
+
+        # Build candidates: same-line text first, then accumulate previous lines.
+        candidates: list[str] = []
+        if before:
+            candidates.append(before)
+
+        acc = before
+        for j in range(i - 1, max(-1, i - 6), -1):
+            prev = lines[j].strip()
+            if not prev:
+                continue
+            # Skip section headers and standalone numeric noise.
+            if _looks_like_anchor(prev) or _is_pure_number(prev):
+                continue
+            acc = f"{prev} {acc}".strip() if acc else prev
+            candidates.append(acc)
+
+        # Try longest / most complete candidate first.
+        for cand in candidates:
+            stripped = re.sub(r"\d+", "", cand).strip()
+            for trial in (cand, stripped):
+                if trial:
+                    set_name = _match_set(trial)
+                    if set_name:
+                        return set_name, slot, i
+
+        return None, slot, i
+
     # No bracketed slot found — still try to find a set name anywhere.
     for i, line in enumerate(lines):
         s = _match_set(line)
@@ -139,12 +161,25 @@ def _match_set(candidate: str) -> str | None:
     match, score, _ = process.extractOne(
         candidate, ARTIFACT_SETS, scorer=fuzz.token_sort_ratio
     )
-    return match if score >= 72 else None
+    if score >= 72:
+        return match
+    # Fallback: looser scorer for wrapped/noisy long names (ignores extra tokens)
+    match2, score2, _ = process.extractOne(
+        candidate, ARTIFACT_SETS, scorer=fuzz.token_set_ratio
+    )
+    if score2 >= 85:
+        return match2
+    return None
 
 
 def _looks_like_anchor(line: str) -> bool:
     l = _loose(line)
     return any(a in l for a in ("mainstat", "substats", "seteffect", "level", "lv"))
+
+
+def _is_pure_number(tok: str) -> bool:
+    """True if the line is just digits (OCR noise between wrapped words)."""
+    return bool(re.fullmatch(r"\d+", tok.strip()))
 
 
 # ---------------------------------------------------------------------------
