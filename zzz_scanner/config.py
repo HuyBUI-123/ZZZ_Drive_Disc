@@ -304,4 +304,6 @@ ARTIFACT_SETS = [
     "The Sky Ablaze",
     "Feathered Fate",
     "Thorned Rose",
+    "Monument of the Star",
+    "Bloodwing Nocturne",
 ]

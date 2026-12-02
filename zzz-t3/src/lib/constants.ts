@@ -81,6 +81,8 @@ export const artifactConfig = {
       "Wuthering Salon",
       "The Sky Ablaze",
       "Feathered Fate",
-      "Thorned Rose"
+      "Thorned Rose",
+      "Monument of the Star",
+      "Bloodwing Nocturne"
     ],
 };
